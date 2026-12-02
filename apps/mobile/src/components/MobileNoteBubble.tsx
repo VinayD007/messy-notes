@@ -18,6 +18,7 @@ import {
 import { getLocalPhotoUri } from '../lib/photoStorage';
 import { supabase } from '../lib/supabase';
 import { useNotesStore } from '../store/notesStore';
+import { MobileVideoCard } from './MobileVideoCard';
 import { MobileDocumentCard } from './MobileDocumentCard';
 import { MobilePlainTextView } from './MobilePlainTextView';
 
@@ -57,7 +58,10 @@ export function MobileNoteBubble({
   };
 
   const imageAttachments = note.photo_attachments.filter(
-    (att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) !== 'document'
+    (att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) === 'image'
+  );
+  const videoAttachments = note.photo_attachments.filter(
+    (att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) === 'video'
   );
   const documentAttachments = note.photo_attachments.filter(
     (att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) === 'document'
@@ -285,6 +289,9 @@ export function MobileNoteBubble({
         </View>
       ) : null}
 
+      {!selectionMode && videoAttachments.map((video) => (
+        <MobileVideoCard key={video.id} attachment={video} palette={palette} />
+      ))}
       {documentAttachments.length > 0 ? (
         <View style={styles.documentList}>
           {documentAttachments.map((doc) => (

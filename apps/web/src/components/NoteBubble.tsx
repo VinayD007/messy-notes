@@ -6,6 +6,7 @@ import {
   type PhotoAttachment,
 } from '@messy-notes/shared';
 import { useNotesStore } from '../store/notesStore';
+import { VideoCard } from './VideoCard';
 import { DocumentCard } from './DocumentCard';
 import { CheckIcon, PushPinIcon, StarIcon } from './MaterialIcons';
 import { PlainTextView } from './PlainTextView';
@@ -39,7 +40,10 @@ export function NoteBubble({
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
 
   const imageAttachments = note.photo_attachments.filter(
-    (att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) !== 'document'
+    (att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) === 'image'
+  );
+  const videoAttachments = note.photo_attachments.filter(
+    (att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) === 'video'
   );
   const documentAttachments = note.photo_attachments.filter(
     (att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) === 'document'
@@ -196,6 +200,9 @@ export function NoteBubble({
         />
       )}
 
+      {!selectionMode && videoAttachments.map((video) => (
+        <VideoCard key={video.id} attachment={video} />
+      ))}
       {documentAttachments.length > 0 && (
         <div className="document-list">
           {documentAttachments.map((doc) => (

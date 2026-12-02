@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { MMKV } from 'react-native-mmkv';
 import {
   coalesceOutboxMutation,
+  rebaseOutboxMutation,
   compareIsoTimestamps,
   orderNotesNewestFirst,
   toDomainNote,
@@ -217,11 +218,7 @@ export async function saveLocalNoteMutation(
     serverUpdatedAt,
   });
 
-  if (nextOutbox) {
-    storage.set(outboxKey, JSON.stringify(nextOutbox));
-  } else {
-    storage.delete(outboxKey);
-  }
+  storage.set(outboxKey, JSON.stringify(nextOutbox));
 }
 
 export async function markLocalNotesPermanentlyDeleted(
@@ -259,11 +256,7 @@ export async function markLocalNotesPermanentlyDeleted(
       serverUpdatedAt,
     });
 
-    if (nextOutbox) {
-      storage.set(outboxKey, JSON.stringify(nextOutbox));
-    } else {
-      storage.delete(outboxKey);
-    }
+    storage.set(outboxKey, JSON.stringify(nextOutbox));
   }
 }
 
@@ -280,65 +273,54 @@ export async function getOutboxMutations(): Promise<OutboxMutation[]> {
   return entries.sort((a, b) => compareIsoTimestamps(a.createdAt, b.createdAt));
 }
 
+export async function isCurrentMutation(mutation: OutboxMutation): Promise<boolean> {
+  const storage = await getDataStorage();
+  const pending = readJson<OutboxMutation>(storage, `${OUTBOX_PREFIX}${mutation.noteId}`);
+  return pending?.userId === mutation.userId && pending.updatedAt === mutation.updatedAt;
+}
+
 export async function finalizeSyncedNote(
-  noteId: string,
-  snapshotUpdatedAt: string,
+  mutation: OutboxMutation,
   serverRow: NoteRow
 ): Promise<void> {
   const storage = await getDataStorage();
-  const noteKey = `${NOTE_PREFIX}${noteId}`;
-  const outboxKey = `${OUTBOX_PREFIX}${noteId}`;
+  const noteKey = `${NOTE_PREFIX}${mutation.noteId}`;
+  const outboxKey = `${OUTBOX_PREFIX}${mutation.noteId}`;
+  const pending = readJson<OutboxMutation>(storage, outboxKey);
+  if (!pending || pending.userId !== mutation.userId) return;
 
-  const current = readJson<CachedMobileNote>(storage, noteKey);
-  if (!current) {
-    storage.delete(outboxKey);
-    return;
-  }
-
-  // If the user edited the note locally while sync was in flight, advance the
-  // concurrency base to serverRow.updated_at and retain the newer local mutation.
-  if (current.updated_at !== snapshotUpdatedAt) {
-    storage.set(
-      noteKey,
-      JSON.stringify({
-        ...current,
-        serverUpdatedAt: serverRow.updated_at,
-      } satisfies CachedMobileNote)
-    );
-    const pending = readJson<OutboxMutation>(storage, outboxKey);
-    if (pending) {
-      storage.set(
-        outboxKey,
-        JSON.stringify({
-          ...pending,
-          baseUpdatedAt: serverRow.updated_at,
-          retryCount: 0,
-          lastError: null,
-        } satisfies OutboxMutation)
-      );
+  if (pending.updatedAt !== mutation.updatedAt) {
+    const current = readJson<CachedMobileNote>(storage, noteKey);
+    if (current) {
+      storage.set(noteKey, JSON.stringify({ ...current, serverUpdatedAt: serverRow.updated_at }));
     }
+    storage.set(outboxKey, JSON.stringify(rebaseOutboxMutation(pending, serverRow.updated_at)));
     return;
   }
 
   storage.delete(outboxKey);
-  storage.set(
-    noteKey,
-    JSON.stringify({
-      ...toDomainNote(serverRow),
-      serverUpdatedAt: serverRow.updated_at,
-    } satisfies CachedMobileNote)
-  );
+  storage.set(noteKey, JSON.stringify({
+    ...toDomainNote(serverRow),
+    serverUpdatedAt: serverRow.updated_at,
+  } satisfies CachedMobileNote));
 }
 
-export async function finalizeDeletedNote(noteId: string): Promise<void> {
+export async function finalizeDeletedNote(mutation: OutboxMutation): Promise<void> {
   const storage = await getDataStorage();
-  storage.delete(`${OUTBOX_PREFIX}${noteId}`);
-  storage.delete(`${NOTE_PREFIX}${noteId}`);
+  const outboxKey = `${OUTBOX_PREFIX}${mutation.noteId}`;
+  const pending = readJson<OutboxMutation>(storage, outboxKey);
+  if (pending?.userId !== mutation.userId || pending.updatedAt !== mutation.updatedAt) return;
+  storage.delete(outboxKey);
+  storage.delete(`${NOTE_PREFIX}${mutation.noteId}`);
 }
 
 export async function recordOutboxRetry(updated: OutboxMutation): Promise<void> {
   const storage = await getDataStorage();
-  storage.set(`${OUTBOX_PREFIX}${updated.noteId}`, JSON.stringify(updated));
+  const key = `${OUTBOX_PREFIX}${updated.noteId}`;
+  const pending = readJson<OutboxMutation>(storage, key);
+  if (pending?.userId === updated.userId && pending.updatedAt === updated.updatedAt) {
+    storage.set(key, JSON.stringify(updated));
+  }
 }
 
 export async function applyRemoteBatchToCache(rows: NoteRow[]): Promise<void> {
@@ -379,7 +361,8 @@ export async function removeRemoteHardDeletedNote(noteId: string): Promise<void>
 
 export async function reconcileRemoteNoteIds(
   userId: string,
-  remoteIds: ReadonlySet<string>
+  remoteIds: ReadonlySet<string>,
+  through: string | null
 ): Promise<void> {
   const storage = await getDataStorage();
   for (const key of storage.getAllKeys()) {
@@ -387,6 +370,7 @@ export async function reconcileRemoteNoteIds(
     const record = readJson<CachedMobileNote>(storage, key);
     if (!record || record.user_id !== userId) continue;
     if (record.serverUpdatedAt === null) continue;
+    if (through && compareIsoTimestamps(record.serverUpdatedAt, through) > 0) continue;
     if (storage.contains(`${OUTBOX_PREFIX}${record.id}`)) continue;
     if (!remoteIds.has(record.id)) {
       storage.delete(key);

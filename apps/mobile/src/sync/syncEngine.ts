@@ -4,9 +4,13 @@ import * as FileSystem from 'expo-file-system';
 import { AppState, type AppStateStatus } from 'react-native';
 import {
   createSupabaseNotesRemote,
+  fetchRemoteNoteIds,
+  pullNotePages,
   getRetryBackoffMs,
   replayOutboxQueue,
   uploadPhotoToNoteBucket,
+  uploadQueuedAttachments,
+  getReadyOutboxMutations,
   type Note,
   type NoteRow,
 } from '@messy-notes/shared';
@@ -19,6 +23,7 @@ import {
   getAllNotesLocal,
   getLastPulledAt,
   getOutboxMutations,
+  isCurrentMutation,
   getPhotoOutboxEntries,
   reconcileRemoteNoteIds,
   recordOutboxRetry,
@@ -212,26 +217,22 @@ class OfflineSyncEngine {
 
     try {
       const activeUserId = this.userId;
-      let photoError: string | null = null;
-      try {
-        await this.flushPhotoOutbox();
-      } catch (err) {
-        photoError = err instanceof Error ? err.message : 'Photo upload failed';
-      }
-
       const mutations = await getOutboxMutations();
+      const { failedPaths, error: photoError } = await this.flushPhotoOutbox(activeUserId);
+      const readyMutations = getReadyOutboxMutations(mutations, failedPaths);
       const replayResult = await replayOutboxQueue(
-        mutations,
+        readyMutations,
         activeUserId,
         this.remote,
         {
+          shouldReplay: (mutation) => this.userId === activeUserId
+            ? isCurrentMutation(mutation)
+            : Promise.resolve(false),
           onSynced: async (mutation, serverRow) => {
-            const snapshotTs =
-              mutation.payload?.updated_at ?? mutation.updatedAt;
-            await finalizeSyncedNote(mutation.noteId, snapshotTs, serverRow);
+            await finalizeSyncedNote(mutation, serverRow);
           },
           onDeleted: async (mutation) => {
-            await finalizeDeletedNote(mutation.noteId);
+            await finalizeDeletedNote(mutation);
           },
           onRetry: async (updatedMutation) => {
             maxRetryCount = Math.max(maxRetryCount, updatedMutation.retryCount);
@@ -241,7 +242,7 @@ class OfflineSyncEngine {
       );
 
       if (replayResult.failedCount > 0) {
-        syncError = replayResult.lastError;
+        syncError = [photoError, replayResult.lastError].filter(Boolean).join(' · ');
       } else {
         await this.pullDeltas(activeUserId);
         if (photoError) {
@@ -378,9 +379,12 @@ class OfflineSyncEngine {
     await this.emitLocalSnapshot();
   }
 
-  private async flushPhotoOutbox(): Promise<void> {
+  private async flushPhotoOutbox(userId: string): Promise<{
+    failedPaths: Set<string>;
+    error: string | null;
+  }> {
     const entries = await getPhotoOutboxEntries();
-    for (const entry of entries) {
+    return uploadQueuedAttachments(entries, userId, (entry) => entry.storage_path, async (entry) => {
       const base64 = await FileSystem.readAsStringAsync(entry.local_uri, {
         encoding: FileSystem.EncodingType.Base64,
       });
@@ -392,47 +396,20 @@ class OfflineSyncEngine {
         entry.mime_type
       );
       await removePhotoOutboxEntry(entry.storage_path);
-    }
+    });
   }
 
   private async pullDeltas(userId: string): Promise<void> {
     if (userId === 'offline-local-user') return;
-    const lastPulledAt = await getLastPulledAt();
-
-    let query = supabase
-      .from('notes')
-      .select('*')
-      .eq('user_id', userId)
-      .order('updated_at', { ascending: true });
-
-    if (lastPulledAt) {
-      query = query.gte('updated_at', lastPulledAt);
-    }
-
-    const { data, error } = await query;
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    const rows = data ?? [];
-    if (rows.length > 0) {
+    const since = await getLastPulledAt();
+    const remoteIds = await fetchRemoteNoteIds(supabase, userId);
+    const newest = await pullNotePages(supabase, userId, since, async (rows) => {
+      for (const row of rows) remoteIds.add(row.id);
       await applyRemoteBatchToCache(rows);
-      const newestTimestamp = rows[rows.length - 1]!.updated_at;
-      await setLastPulledAt(newestTimestamp);
-    } else if (!lastPulledAt) {
-      await setLastPulledAt(new Date().toISOString());
-    }
+    });
+    if (newest && newest !== since) await setLastPulledAt(newest);
 
-    const { data: remoteIds, error: idsError } = await supabase
-      .from('notes')
-      .select('id')
-      .eq('user_id', userId);
-    if (!idsError && remoteIds) {
-      await reconcileRemoteNoteIds(
-        userId,
-        new Set(remoteIds.map((row) => row.id))
-      );
-    }
+    await reconcileRemoteNoteIds(userId, remoteIds, newest);
   }
 
   private clearRealtimeReconnectTimer(): void {

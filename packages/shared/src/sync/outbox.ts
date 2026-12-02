@@ -22,11 +22,11 @@ export interface SyncRemoteAdapter {
     expectedUpdatedAt: string
   ) => Promise<NoteRow | null>;
   fetchRemoteNote: (noteId: string, userId: string) => Promise<NoteRow | null>;
-  forceUpdateNote: (note: Note) => Promise<NoteRow>;
   permanentDeleteNote: (noteId: string, userId: string) => Promise<void>;
 }
 
 export interface OutboxReplayHooks {
+  shouldReplay?: (mutation: OutboxMutation) => Promise<boolean>;
   onSynced: (mutation: OutboxMutation, serverRow: NoteRow) => Promise<void> | void;
   onDeleted: (mutation: OutboxMutation) => Promise<void> | void;
   onRetry: (
@@ -44,7 +44,7 @@ export interface OutboxReplayResult {
 /**
  * Coalesces sequential offline mutations targeting the same note so the outbox
  * replays only the minimal net state transition without duplicate network writes.
- * Returns `null` when an unsynced offline note is deleted before ever reaching Supabase.
+ * Keeps deletions queued because an earlier create may already be in flight.
  */
 export function coalesceOutboxMutation(params: {
   existing: OutboxMutation | null;
@@ -54,18 +54,13 @@ export function coalesceOutboxMutation(params: {
   payload: Note | null;
   serverUpdatedAt: string | null;
   nowIso?: string;
-}): OutboxMutation | null {
-  const now = params.nowIso ?? new Date().toISOString();
+}): OutboxMutation {
   const { existing, noteId, userId, operation, payload, serverUpdatedAt } = params;
-
-  // An offline-created note deleted before any successful server sync requires no remote write.
-  if (
-    (operation === 'delete' || operation === 'perm_delete') &&
-    serverUpdatedAt === null &&
-    (!existing || existing.operation === 'create')
-  ) {
-    return null;
-  }
+  const requestedTime = params.nowIso ?? new Date().toISOString();
+  const previousTime = existing ? Date.parse(existing.updatedAt) : Number.NaN;
+  const now = Date.parse(requestedTime) <= previousTime
+    ? new Date(previousTime + 1).toISOString()
+    : requestedTime;
 
   if (!existing) {
     return {
@@ -90,12 +85,13 @@ export function coalesceOutboxMutation(params: {
       payload: null,
       baseUpdatedAt,
       updatedAt: now,
+      retryCount: 0,
       lastError: null,
     };
   }
 
   const nextOperation: OutboxMutationType =
-    existing.operation === 'create' && operation === 'update'
+    existing.operation === 'create'
       ? 'create'
       : operation;
 
@@ -105,6 +101,20 @@ export function coalesceOutboxMutation(params: {
     payload,
     baseUpdatedAt,
     updatedAt: now,
+    retryCount: 0,
+    lastError: null,
+  };
+}
+
+export function rebaseOutboxMutation(
+  pending: OutboxMutation,
+  serverUpdatedAt: string
+): OutboxMutation {
+  return {
+    ...pending,
+    operation: pending.operation === 'create' ? 'update' : pending.operation,
+    baseUpdatedAt: serverUpdatedAt,
+    retryCount: 0,
     lastError: null,
   };
 }
@@ -137,6 +147,8 @@ export async function replayOutboxQueue(
 
   for (const mutation of ordered) {
     try {
+      if (hooks.shouldReplay && !(await hooks.shouldReplay(mutation))) continue;
+
       if (mutation.operation === 'perm_delete') {
         await remote.permanentDeleteNote(mutation.noteId, userId);
         await hooks.onDeleted(mutation);
@@ -182,8 +194,9 @@ export async function replayOutboxQueue(
       if (resolution.winner === 'remote') {
         await hooks.onSynced(mutation, remoteRow);
       } else {
-        const forced = await remote.forceUpdateNote(mutation.payload);
-        await hooks.onSynced(mutation, forced);
+        const updated = await remote.updateNoteIfUnmodified(mutation.payload, remoteRow.updated_at);
+        if (!updated) throw new Error('Note changed during synchronization. Retrying.');
+        await hooks.onSynced(mutation, updated);
       }
       syncedCount += 1;
     } catch (err) {
@@ -195,7 +208,6 @@ export async function replayOutboxQueue(
           ...mutation,
           retryCount: mutation.retryCount + 1,
           lastError: message,
-          updatedAt: new Date().toISOString(),
         },
         message
       );
@@ -205,4 +217,38 @@ export async function replayOutboxQueue(
   }
 
   return { syncedCount, failedCount, lastError };
+}
+
+export async function uploadQueuedAttachments<T>(
+  entries: T[],
+  userId: string,
+  getPath: (entry: T) => string,
+  upload: (entry: T) => Promise<void>
+): Promise<{ failedPaths: Set<string>; error: string | null }> {
+  const failedPaths = new Set<string>();
+  const failedFiles: string[] = [];
+  for (const entry of entries) {
+    const path = getPath(entry);
+    if (!path.startsWith(`${userId}/`)) continue;
+    try {
+      await upload(entry);
+    } catch {
+      failedPaths.add(path);
+      const diskName = path.split('/').pop() ?? path;
+      failedFiles.push(diskName.replace(/^[^_]+_/, ''));
+    }
+  }
+  return {
+    failedPaths,
+    error: failedFiles.length ? `Attachment upload failed: ${failedFiles.join(', ')}` : null,
+  };
+}
+
+export function getReadyOutboxMutations(
+  mutations: OutboxMutation[],
+  failedPaths: ReadonlySet<string>
+): OutboxMutation[] {
+  return mutations.filter((mutation) =>
+    !mutation.payload?.photo_attachments.some((attachment) => failedPaths.has(attachment.storagePath))
+  );
 }

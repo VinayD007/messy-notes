@@ -28,6 +28,7 @@ import {
   type TextSpan,
 } from '@messy-notes/shared';
 import { useNotesStore } from '../store/notesStore';
+import { VideoCard } from './VideoCard';
 import { DocumentCard } from './DocumentCard';
 import {
   PushPinIcon,
@@ -352,6 +353,11 @@ export function NoteDetailDialog({
               ))}
           {note.photo_attachments && note.photo_attachments.length > 0 && (
             <div className="document-list" style={{ marginTop: 12, marginBottom: 8 }}>
+              {note.photo_attachments
+                .filter((att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) === 'video')
+                .map((video) => (
+                  <VideoCard key={video.id} attachment={video} />
+                ))}
               {note.photo_attachments
                 .filter(
                   (att) =>

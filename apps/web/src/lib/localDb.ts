@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import {
   coalesceOutboxMutation,
+  rebaseOutboxMutation,
   compareIsoTimestamps,
   orderNotesNewestFirst,
   toDomainNote,
@@ -148,11 +149,7 @@ export async function saveLocalWebMutation(
         serverUpdatedAt,
       });
 
-      if (nextOutbox) {
-        await webLocalDb.outbox.put(nextOutbox);
-      } else {
-        await webLocalDb.outbox.delete(note.id);
-      }
+      await webLocalDb.outbox.put(nextOutbox);
     }
   );
 }
@@ -186,11 +183,7 @@ export async function markWebNotesPermanentlyDeleted(
           serverUpdatedAt,
         });
 
-        if (nextOutbox) {
-          await webLocalDb.outbox.put(nextOutbox);
-        } else {
-          await webLocalDb.outbox.delete(noteId);
-        }
+        await webLocalDb.outbox.put(nextOutbox);
       }
     }
   );
@@ -200,62 +193,52 @@ export async function getWebOutboxMutations(): Promise<OutboxMutation[]> {
   return webLocalDb.outbox.orderBy('createdAt').toArray();
 }
 
-export async function finalizeWebSyncedNote(
-  noteId: string,
-  snapshotUpdatedAt: string,
-  serverRow: NoteRow
-): Promise<void> {
-  await webLocalDb.transaction(
-    'rw',
-    webLocalDb.notes,
-    webLocalDb.outbox,
-    async () => {
-      const current = await webLocalDb.notes.get(noteId);
-      if (!current) {
-        await webLocalDb.outbox.delete(noteId);
-        return;
-      }
-
-      if (current.updated_at !== snapshotUpdatedAt) {
-        await webLocalDb.notes.put({
-          ...current,
-          serverUpdatedAt: serverRow.updated_at,
-        });
-        const pending = await webLocalDb.outbox.get(noteId);
-        if (pending) {
-          await webLocalDb.outbox.put({
-            ...pending,
-            baseUpdatedAt: serverRow.updated_at,
-            retryCount: 0,
-            lastError: null,
-          });
-        }
-        return;
-      }
-
-      await webLocalDb.outbox.delete(noteId);
-      await webLocalDb.notes.put({
-        ...toDomainNote(serverRow),
-        serverUpdatedAt: serverRow.updated_at,
-      });
-    }
-  );
+export async function isCurrentWebMutation(mutation: OutboxMutation): Promise<boolean> {
+  const pending = await webLocalDb.outbox.get(mutation.noteId);
+  return pending?.userId === mutation.userId && pending.updatedAt === mutation.updatedAt;
 }
 
-export async function finalizeWebDeletedNote(noteId: string): Promise<void> {
-  await webLocalDb.transaction(
-    'rw',
-    webLocalDb.notes,
-    webLocalDb.outbox,
-    async () => {
-      await webLocalDb.outbox.delete(noteId);
-      await webLocalDb.notes.delete(noteId);
+export async function finalizeWebSyncedNote(
+  mutation: OutboxMutation,
+  serverRow: NoteRow
+): Promise<void> {
+  await webLocalDb.transaction('rw', webLocalDb.notes, webLocalDb.outbox, async () => {
+    const pending = await webLocalDb.outbox.get(mutation.noteId);
+    if (!pending || pending.userId !== mutation.userId) return;
+
+    if (pending.updatedAt !== mutation.updatedAt) {
+      const current = await webLocalDb.notes.get(mutation.noteId);
+      if (current) {
+        await webLocalDb.notes.put({ ...current, serverUpdatedAt: serverRow.updated_at });
+      }
+      await webLocalDb.outbox.put(rebaseOutboxMutation(pending, serverRow.updated_at));
+      return;
     }
-  );
+
+    await webLocalDb.outbox.delete(mutation.noteId);
+    await webLocalDb.notes.put({
+      ...toDomainNote(serverRow),
+      serverUpdatedAt: serverRow.updated_at,
+    });
+  });
+}
+
+export async function finalizeWebDeletedNote(mutation: OutboxMutation): Promise<void> {
+  await webLocalDb.transaction('rw', webLocalDb.notes, webLocalDb.outbox, async () => {
+    const pending = await webLocalDb.outbox.get(mutation.noteId);
+    if (pending?.userId !== mutation.userId || pending.updatedAt !== mutation.updatedAt) return;
+    await webLocalDb.outbox.delete(mutation.noteId);
+    await webLocalDb.notes.delete(mutation.noteId);
+  });
 }
 
 export async function recordWebOutboxRetry(updated: OutboxMutation): Promise<void> {
-  await webLocalDb.outbox.put(updated);
+  await webLocalDb.transaction('rw', webLocalDb.outbox, async () => {
+    const pending = await webLocalDb.outbox.get(updated.noteId);
+    if (pending?.userId === updated.userId && pending.updatedAt === updated.updatedAt) {
+      await webLocalDb.outbox.put(updated);
+    }
+  });
 }
 
 export async function applyWebRemoteBatch(rows: NoteRow[]): Promise<void> {
@@ -288,14 +271,16 @@ export async function applyWebRemoteBatch(rows: NoteRow[]): Promise<void> {
 }
 
 export async function removeWebRemoteHardDeleted(noteId: string): Promise<void> {
-  const pending = await webLocalDb.outbox.get(noteId);
-  if (pending) return;
-  await webLocalDb.notes.delete(noteId);
+  await webLocalDb.transaction('rw', webLocalDb.outbox, webLocalDb.notes, async () => {
+    if (await webLocalDb.outbox.get(noteId)) return;
+    await webLocalDb.notes.delete(noteId);
+  });
 }
 
 export async function reconcileWebRemoteNoteIds(
   userId: string,
-  remoteIds: ReadonlySet<string>
+  remoteIds: ReadonlySet<string>,
+  through: string | null
 ): Promise<void> {
   await webLocalDb.transaction(
     'rw',
@@ -306,6 +291,7 @@ export async function reconcileWebRemoteNoteIds(
       const staleIds: string[] = [];
       for (const record of cached) {
         if (record.serverUpdatedAt === null) continue;
+        if (through && compareIsoTimestamps(record.serverUpdatedAt, through) > 0) continue;
         if (remoteIds.has(record.id)) continue;
         const pending = await webLocalDb.outbox.get(record.id);
         if (!pending) {

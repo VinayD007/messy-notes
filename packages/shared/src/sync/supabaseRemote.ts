@@ -6,14 +6,6 @@ import type { SyncRemoteAdapter } from './outbox';
 export const NOTE_PHOTOS_BUCKET = 'note-photos';
 export const DEFAULT_WEB_APP_URL = 'https://messy-notes-one.vercel.app/';
 
-const ALLOWED_PHOTO_MIME_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-];
-
 let bucketProvisionAttempted = false;
 
 function isBucketNotFoundError(error: { message?: string } | null | undefined): boolean {
@@ -155,29 +147,6 @@ export function createSupabaseNotesRemote(
       return data ?? null;
     },
 
-    async forceUpdateNote(note: Note): Promise<NoteRow> {
-      const { data, error } = await supabase
-        .from('notes')
-        .update({
-          title: note.title,
-          content: note.content,
-          favorite: note.favorite,
-          pinned: note.deleted_at ? false : note.pinned,
-          pinned_at: note.deleted_at ? null : note.pinned_at,
-          photo_attachments: note.photo_attachments,
-          deleted_at: note.deleted_at,
-        })
-        .eq('id', note.id)
-        .eq('user_id', note.user_id)
-        .select('*')
-        .single();
-
-      if (error || !data) {
-        throw new Error(error?.message ?? 'Failed to force-update note');
-      }
-      return data;
-    },
-
     async permanentDeleteNote(noteId: string, userId: string): Promise<void> {
       const { data: existing } = await supabase
         .from('notes')
@@ -210,4 +179,53 @@ export function createSupabaseNotesRemote(
       }
     },
   };
+}
+
+const NOTES_PAGE_SIZE = 250;
+
+export async function pullNotePages(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  since: string | null,
+  applyPage: (rows: NoteRow[]) => Promise<void>
+): Promise<string | null> {
+  let cursor: Pick<NoteRow, 'id' | 'updated_at'> | null = null;
+
+  for (;;) {
+    let query = supabase.from('notes').select('*').eq('user_id', userId)
+      .order('updated_at').order('id').limit(NOTES_PAGE_SIZE);
+    if (cursor) {
+      query = query.or(
+        `updated_at.gt.${cursor.updated_at},and(updated_at.eq.${cursor.updated_at},id.gt.${cursor.id})`
+      );
+    } else if (since) {
+      query = query.gte('updated_at', since);
+    }
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    if (!data?.length) return cursor?.updated_at ?? since;
+
+    await applyPage(data);
+    cursor = data[data.length - 1]!;
+  }
+}
+
+export async function fetchRemoteNoteIds(
+  supabase: SupabaseClient<Database>,
+  userId: string
+): Promise<Set<string>> {
+  const ids = new Set<string>();
+  let cursor: string | null = null;
+
+  for (;;) {
+    let query = supabase.from('notes').select('id').eq('user_id', userId)
+      .order('id').limit(NOTES_PAGE_SIZE);
+    if (cursor) query = query.gt('id', cursor);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    if (!data?.length) return ids;
+
+    for (const row of data) ids.add(row.id);
+    cursor = data[data.length - 1]!.id;
+  }
 }

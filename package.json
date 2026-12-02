@@ -12,6 +12,10 @@
     "build:web": "npm run build --workspace=@messy-notes/web",
     "dev:mobile": "npm run android --workspace=@messy-notes/mobile",
     "dev:android:usb": "npm run android:usb --workspace=@messy-notes/mobile",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "tsx --test tests/sync.test.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
   }
 }

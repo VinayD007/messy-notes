@@ -1602,3 +1602,21 @@ textarea {
   display: flex;
   flex-direction: column;
 }
+
+.video-card {
+  margin: 8px 0;
+  max-width: 360px;
+}
+
+.video-card video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 12px;
+}
+
+.video-card figcaption {
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}

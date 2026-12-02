@@ -38,6 +38,7 @@ import {
   type TextSpan,
 } from '@messy-notes/shared';
 import { useNotesStore } from '../store/notesStore';
+import { MobileVideoCard } from './MobileVideoCard';
 import { MobileDocumentCard } from './MobileDocumentCard';
 import { MobilePlainTextView } from './MobilePlainTextView';
 
@@ -632,6 +633,11 @@ export function MobileNoteDetailModal({
 
           {note.photo_attachments && note.photo_attachments.length > 0 ? (
             <View style={{ marginVertical: 8, gap: 6 }}>
+              {note.photo_attachments
+                .filter((att) => (att.type ?? getAttachmentType(att.mimeType, att.fileName)) === 'video')
+                .map((video) => (
+                  <MobileVideoCard key={video.id} attachment={video} palette={palette} />
+                ))}
               {note.photo_attachments
                 .filter(
                   (att) =>

@@ -2,138 +2,158 @@
 
 ## 1. Repository Overview
 
-MessyNotes is a cross-platform TypeScript monorepo sharing domain models, plain-text monospace/link utilities, offline-first synchronization logic, and design tokens between Web (`apps/web`) and Android (`apps/mobile`).
+MessyNotes is a cross-platform TypeScript monorepo sharing domain models, plain-text monospace/link utilities, offline-first synchronization logic, Supabase network hardening, and Material 3 design tokens between Web (`apps/web`) and Android (`apps/mobile`).
 
 ```text
 messy-notes/
+├── .github/workflows/
+│   └── android-build.yml                # GitHub Actions CI preflight & Android release APK pipeline
 ├── apps/
-│   ├── mobile/          # Expo / React Native Android client (MMKV + NetInfo + Supabase)
-│   └── web/             # Vite + React Web client (IndexedDB/Dexie + Supabase)
+│   ├── mobile/                          # Expo SDK 52 / React Native Android client (MMKV + NetInfo + Supabase)
+│   └── web/                             # Vite + React Web client (IndexedDB/Dexie + Supabase)
 ├── packages/
-│   └── shared/          # @messy-notes/shared (types, sync/outbox, monospace/URL text spans, theme tokens)
+│   └── shared/                          # @messy-notes/shared (types, sync/outbox, Supabase helpers, text spans, theme tokens)
 ├── supabase/
-│   ├── config.toml      # Supabase CLI configuration
-│   └── migrations/      # Postgres schema, RLS triggers, and 'note-photos' bucket setup
-└── Project-Architecture.md
+│   ├── config.toml                      # Supabase CLI configuration
+│   └── migrations/                      # Postgres schema, RLS triggers, and 25 MB 'note-photos' bucket setup
+├── Project-Architecture.md
+├── projectContext.md
+└── README.md
 ```
 
 ---
 
 ## 2. Mobile Material 3 Expressive Design System (`packages/shared/src/theme/tokens.ts`)
 
-All visual, shape, motion, and typography tokens are centralized in `DarkMessNoteColors`, `LightMessNoteColors`, `MessNoteMetrics`, `MessNoteMotion`, and `MessNoteTypography` (seeded from **Violet Expressive `#6750A4`** in Dark Mode for 412dp mobile viewports with 16dp outer gutters and 8dp intra-component spacing).
+All visual, shape, motion, and typography tokens are centralized in `DarkMessNoteColors`, `LightMessNoteColors`, `MessNoteMetrics`, `MessNoteMotion`, and `MessNoteTypography` (seeded from **Violet Expressive `#6750A4`** for 412dp mobile viewports with 16dp outer gutters and 8dp intra-component spacing).
 
-### 2.1 Violet Expressive Dark Color Tokens (`DarkMessNoteColors`)
+### 2.1 Violet Expressive Color Tokens (`DarkMessNoteColors` & `LightMessNoteColors`)
 
-| Role | Token | Hex / Value | Usage |
-| :--- | :--- | :--- | :--- |
-| Screen Background | `bg`, `headerBg` | `#0F0D13` | Obsidian-violet canvas across Auth, Feed, Search, Detail, Editor screens |
-| Primary Surfaces | `surfaceCard`, `surfaceContainer`, `surfaceContainerLow` | `#1D1B20` / `#211F26` / `#19171D` | Navigation drawer, bottom sheets, dialogs, structured editor cards |
-| Raised Surfaces | `surfaceElevated`, `surfaceContainerHigh`, `surfaceContainerHighest`, `monospaceBg` | `#2B2930` / `#36343B` | Floating pill BottomAppBar, search bar pills, unselected filter chips, snackbars, monospace pills |
-| Primary Accent | `noteBubbleAccent`, `linkAccent`, `monospaceText` | `#D0BCFF` | Primary CTAs (Send, Save, Split action active state), selected note borders, active filter chips, status indicators |
-| Content on Accent | `onAccent` | `#381E72` | High-contrast labels and icons rendered on `#D0BCFF` fills |
-| Hero / Primary Container | `primaryContainer` / `onPrimaryContainer` | `#4F378B` / `#EADDFF` | Hero `SplitActionButton`, active drawer item fill, expressive sync loading pill, active option toggles |
-| Secondary Container | `secondaryContainer` / `onSecondaryContainer` | `#4A4458` / `#E8DEF8` | Theme switch icon button and secondary tonal controls |
-| Primary Text | `textPrimary` | `#F5EFF7` | Note body copy, headlines, dialog titles, drawer items |
-| Secondary / Muted Text | `textSecondary` / `textMuted` | `#CAC4D0` / `#938F99` | Subtitles, descriptions, placeholders, timestamps |
-| Outlines & Hairlines | `borderSubtle`, `outlineVariant` | `#49454F` | Floating BottomAppBar pill outline, surface card borders, chip hairlines |
-| Selected Tonal Fill | `selectedItemBackground` | `rgba(208, 188, 255, 0.2)` | Selected note fill and press state overlay |
-| Destructive Actions | `destructiveAction` | `#FF5449` | Delete, Delete permanently, Empty bin (`Delete all`), Discard changes, Sign out |
-| Note Bubble Fill | `noteBubbleBackground` | `#1B1822` | High-contrast tonal note cards with `24dp` rounded corners |
+| Role | Token | Dark Value | Light Value | Usage |
+| :--- | :--- | :--- | :--- | :--- |
+| Screen Background | `bg`, `headerBg` | `#0F0D13` | `#FEF7FF` | Canvas across Auth, Feed, Search, Detail, Editor screens |
+| Primary Surfaces | `surfaceCard`, `surfaceContainer`, `surfaceContainerLow` | `#1D1B20` / `#211F26` / `#19171D` | `#F3EDF7` / `#F3EDF7` / `#F7F2FA` | Navigation drawer, bottom sheets, dialogs, structured editor cards |
+| Raised Surfaces | `surfaceElevated`, `surfaceContainerHigh`, `surfaceContainerHighest`, `monospaceBg` | `#2B2930` / `#36343B` | `#ECE6F0` / `#E6E0E9` | Floating pill BottomAppBar, search bar pills, document cards, unselected filter chips, monospace pills |
+| Primary Accent | `noteBubbleAccent`, `linkAccent`, `monospaceText` | `#D0BCFF` | `#6750A4` / `#4F378B` (`monospaceText`) | Primary CTAs (Send, Save), selected note borders, active filter chips, status indicators |
+| Content on Accent | `onAccent` | `#381E72` | `#FFFFFF` | High-contrast labels and icons rendered on accent fills |
+| Primary Container | `primaryContainer` / `onPrimaryContainer` | `#4F378B` / `#EADDFF` | `#EADDFF` / `#21005D` | Quick-create FAB, active drawer item fill, active option toggles |
+| Secondary Container | `secondaryContainer` / `onSecondaryContainer` | `#4A4458` / `#E8DEF8` | `#E8DEF8` / `#1D192B` | Theme switch icon button and secondary tonal controls |
+| Primary Text | `textPrimary` | `#F5EFF7` | `#1D1B20` | Note body copy, headlines, dialog titles, drawer items |
+| Secondary / Muted Text | `textSecondary` / `textMuted` | `#CAC4D0` / `#938F99` | `#49454F` / `#79747E` | Subtitles, descriptions, placeholders, timestamps, file sizes |
+| Outlines & Hairlines | `borderSubtle`, `outlineVariant` | `#49454F` | `#CAC4D0` | Floating BottomAppBar pill outline, surface card borders, chip hairlines |
+| Selected Tonal Fill | `selectedItemBackground` | `rgba(208, 188, 255, 0.2)` | `rgba(103, 80, 164, 0.14)` | Selected note fill and press state overlay |
+| Destructive Actions | `destructiveAction` | `#FF5449` | `#B3261E` | Delete, Delete permanently, Empty bin, Discard changes, Sign out |
+| Note Bubble Fill | `noteBubbleBackground` | `#1B1822` | `#F7F2FA` | Tonal note cards with `24dp` rounded corners |
+
+- **App Icon & Branding:** Both Android (`apps/mobile/assets/{icon,adaptive-icon}.png`, `#FEC900` adaptive background, regenerated `mipmap-*` resources) and Web (`apps/web/public/{favicon.ico,favicon.png,icon-192.png,icon-512.png}`, sidebar brand logo) use the notepad icon on a yellow-to-orange gradient.
 
 ### 2.2 Shape, Rhythm & Spring Motion Tokens (`MessNoteMetrics`, `MessNoteMotion`)
 
 | Token | Value | Application |
 | :--- | :--- | :--- |
-| `outerGutter` / `intraSpacing` | `16dp` / `8dp` | Consistent 16dp outer gutters and 8dp intra-component spacing across CenterAligned TopAppBar, Hero SplitActionButton, Filter chips, Note cards, Floating Pill BottomAppBar |
-| `dialogCornerRadius` / `heroCornerRadius` | `32dp` / `30dp` | M3E dialogs, bottom sheet top corners, floating pill BottomAppBar |
-| `splitButtonOuterRadius` / `splitButtonInnerRadius` | `28dp` / `10dp` (morphs to `28dp`) | Shape-morphing M3E Hero `SplitActionButton` seam |
+| `outerGutter` / `intraSpacing` | `16dp` / `8dp` | Consistent 16dp outer gutters and 8dp intra-component spacing across TopAppBar, Filter chips, Note cards, and Floating Pill BottomAppBar |
+| `dialogCornerRadius` / `heroCornerRadius` | `32dp` / `30dp` | M3E dialogs, bottom sheet top corners |
 | `noteCardCornerRadius` | `24dp` | Feed note bubbles (`MobileNoteBubble`) with spring press scale (`0.96`) |
-| `fabSize` / `fabCornerRadius` | `56dp` / `18dp` (morphs to `22dp`) | Expressive squircle/pill quick-create action in floating BottomAppBar |
-| `MessNoteMotion` | `expressiveFast` (`360/19`), `expressiveSpatial` (`240/18`) | M3E bouncy spring physics for card press feedback, Hero split action, drawer transitions, and morphing `+` menu pills |
+| `fabSize` / `fabCornerRadius` | `56dp` / `18dp` | Expressive squircle quick-create `+` FAB aligned directly above Send in the floating BottomAppBar |
+| `MessNoteMotion` | `expressiveFast` (`360/19`), `expressiveSpatial` (`240/18`) | M3E bouncy spring physics for card press feedback, drawer transitions, and morphing `+` menu pills |
 
 ### 2.3 Typographic Hierarchy & Accessibility Scaling (`MessNoteTypography`)
 
-Both Web (`apps/web/index.html` Google Fonts stylesheet + `--font-sans: 'Google Sans', Roboto, sans-serif`) and Android (`apps/mobile/android/app/src/main/res/font/google_sans.xml` bundling `400`, `500`, `600`, and `700` `.ttf` weights registered via `ReactFontManager` in `MainActivity.kt` and `MessNoteFontFamily.regular = 'Google Sans'`) use `'Google Sans'` with the M3E Emphasized type scale (tighter tracking and stronger headline weight contrast):
+Both Web (`apps/web/index.html` Google Fonts stylesheet + `--font-sans: 'Google Sans', Roboto, sans-serif`) and Android (`apps/mobile/android/app/src/main/res/font/google_sans.xml` bundling `400`, `500`, `600`, and `700` `.ttf` weights registered via `ReactFontManager` in `MainActivity.kt` and `MessNoteFontFamily.regular = 'Google Sans'`) use `'Google Sans'` with the M3E Emphasized type scale:
 
 - `displayHeadline`: `30sp` / `36` (`700`, tracking `-0.8`) — Auth display headline
-- `titleLarge`: `22sp` / `28` (`700`, tracking `-0.45`) — CenterAligned TopAppBar title (`MessyNotes`, `Favorites`, `Bin`), drawer title, M3E dialog titles
+- `titleLarge`: `22sp` / `28` (`700`, tracking `-0.45`) — TopAppBar title (`MessyNotes`, `Favorites`, `Bin`), drawer title, M3E dialog titles
 - `titleMedium`: `16sp` / `22` (`700`, tracking `-0.15`) — Note titles, bottom sheet header, empty state headlines
 - `bodyLarge`: `16sp` / `24` (`400`, tracking `0`) — Composer text input, form inputs, sheet rows, drawer nav items
 - `bodyMedium`: `14sp` / `20` (`400`, tracking `0.05`) — Structured field/list rows, dialog descriptions, snackbar messages
-- `labelLarge`: `14sp` / `20` (`700`, tracking `0.05`) — Hero SplitActionButton, filter chips, action pill buttons, confirmation buttons
-- `labelMedium`: `12sp` / `16` (`600`, tracking `0.2`) — Status pills, timestamps, category chips, editor mode pills
+- `labelLarge`: `14sp` / `20` (`700`, tracking `0.05`) — Filter chips, action pill buttons, confirmation buttons
+- `labelMedium`: `12sp` / `16` (`600`, tracking `0.2`) — Status pills, timestamps, editor mode pills
 
 ---
 
 ## 3. Mobile Screen & Component Hierarchy (`apps/mobile/src/`)
 
 ```text
-App.tsx (SafeAreaProvider, StatusBar, auth/sync bootstrap)
-├── AuthScreen.tsx (Violet Expressive Dark #0F0D13 + #1D1B20 32dp card + pill Sign In / Sign Up)
-└── FeedScreen.tsx (Home, Favorites, Bin, Search, Multi-select, Drawer overlay)
-    ├── CenterAligned TopAppBar (Left Menu/Back squircle, Centered Title + M3E status badge/loader, Right Expand Editor & Search)
-    ├── Hero SplitActionButton Row (48dp tonal violet #4F378B split button: New Rich Note + morphing quick-create toggle)
-    ├── Horizontal Filter Chips ScrollView (All, Notes, Fields-Values, Lists; 16dp gutter, 8dp gap)
-    ├── Expressive Sync Pill Loader (animated rotating squircle indicator during sync)
-    ├── FlatList<Note> -> MobileNoteBubble.tsx (24dp tonal #1B1822 cards with spring press scale)
-    │   └── MobilePlainTextView.tsx (Plain text + explicit monospace copy spans + clickable URLs)
+App.tsx (SafeAreaProvider, sole root StatusBar + RnStatusBar light/dark sync, auth/sync bootstrap)
+├── AuthScreen.tsx (Sign In / Sign Up card)
+└── FeedScreen.tsx (Home, Favorites, Bin, Search, Icon-based Multi-select, Drawer overlay)
+    ├── Left-Aligned TopAppBar (Hamburger/Back button + stacked "MessyNotes" title & subtle status indicator; Right: Expand Editor & Search)
+    ├── Horizontal Filter Chips ScrollView (All, Notes, Fields-Values, Lists; directly below header)
+    ├── Horizontal Paged Feed (ScrollView pager + FlatList<Note> -> MobileNoteBubble.tsx)
+    │   ├── MobilePlainTextView.tsx (Plain text + explicit monospace copy spans + clickable URLs)
+    │   ├── Image Thumbnail Row (tap for fullscreen lightbox & gallery save)
+    │   └── MobileDocumentCard.tsx (Compact file cards with type badge, truncated filename, formatted size, tap to open/share)
+    ├── Attachment Action Sheet Modal (Photos & Videos via ImagePicker vs. Documents & Files via expo-document-picker)
     ├── Plus Menu Dimmed Scrim + Spring-Animated Quick Pills (Field-Value & List above Floating Pill BottomAppBar)
-    ├── Floating Pill BottomAppBar (999dp pill in #2B2930: "Write a note...", Attach, Send CTA, morphing '+' FAB menu trigger)
-    ├── Spring-Animated Navigation Drawer (#1D1B20 surface, 32dp right corners, pan-to-close)
-    └── MobileDialogs.tsx (32dp M3E dialogs, bottom sheets with top-bar Pin/Star toggles, plain-text/structured editors)
+    ├── Floating Bottom Input Bar ("Start a Note...", Attachment clip icon, Send button + aligned '+' FAB above Send)
+    ├── Spring-Animated Navigation Drawer (Right-rounded sheet, pan-to-close, Theme toggle, Web URL pill, Sign out)
+    └── MobileDialogs.tsx (32dp M3E dialogs, bottom sheets with top-bar View Detail / Pin / Star toggles, editors, partial copy)
 ```
 
-### 3.1 Confirmation Flows (`MobileConfirmDialog`)
+### 3.1 Confirmation Flows (`MobileConfirmDialog`) & Android Modal Safety
 
-All native system `Alert.alert` popups across `FeedScreen.tsx` and `MobileDialogs.tsx` are replaced with the unified Material 3 `MobileConfirmDialog` (`#1C1C1E`, `28dp` radius, `#38383A` hairline border):
-- **Move to bin** (`softDeleteNotes`), **Delete permanently** (`permanentlyDeleteNotes`), **Empty bin** (`Delete all`), and **Discard changes** use clear `#FF453A` destructive buttons paired with white secondary cancel pills (`#2C2C2E` surface, `#FFFFFF` label).
-- **Open external link** renders with a primary `#FFD60A` button (`#000000` label) and white `Cancel` pill.
-- In-modal confirmation prompts (`MobileFieldValueModal`, `MobileListModal`) use `asOverlay` to prevent nested Android `Modal` stacking glitches.
+- **Root-Only `<StatusBar>` Rule:** `<StatusBar>` (`expo-status-bar`) and `RnStatusBar.setBarStyle` / `RnStatusBar.setBackgroundColor` live **exclusively** in `apps/mobile/src/App.tsx`. Placing `<StatusBar translucent={false} />` inside React Native Android `<Modal>` components causes native `WindowManager` crashes on dialog mount. Transparent modals (`MobileConfirmDialog`, `MobileOptionsSheet`, `MobilePartialCopyModal`, attachment sheet) use `statusBarTranslucent` instead.
+- **Unified Confirmation Dialog (`MobileConfirmDialog`):** Uses active theme `palette.surfaceCard` and `palette.outlineVariant`:
+  - **Move to bin** (`softDeleteNotes`), **Delete permanently** (`permanentlyDeleteNotes`), **Empty bin** (`emptyBin`), and **Discard changes** render a `palette.destructiveAction` primary button (`#FFFFFF` label) paired with a `palette.surfaceElevated` cancel pill.
+  - **Open external link** renders with `palette.noteBubbleAccent` (`palette.onAccent` label) and cancel pill.
+  - In-modal confirmation prompts (`MobileFieldValueModal`, `MobileListModal`) use `asOverlay` to avoid nested Android `<Modal>` stacking.
 
 ---
 
 ## 4. Web Desktop Layout Architecture (`apps/web/src/`)
 
-On Windows and desktop browser viewports, `apps/web` uses a full-viewport two-column split layout (`.web-desktop-layout`) separating persistent navigation/filtering on the left from the scrollable note canvas and floating composer on the right:
+On desktop viewports (`>= 769px`), `apps/web` uses a two-column split layout (`.web-desktop-layout`) separating persistent navigation/filtering on the left from the scrollable note canvas and floating composer on the right:
 
 ```text
 App.tsx (.web-desktop-layout)
 ├── Left Persistent Sidebar (NavigationDrawer persistent={true}, 280px fixed rail)
-│   ├── Brand Header (MessyNotes logo + Dark/Light Theme switch)
+│   ├── Brand Header (Clickable MessyNotes icon-192.png logo + Dark/Light Theme switch)
 │   ├── Primary Views (All Notes + persistent indented .drawer-nested-filters [All, Notes, Fields-Values, Lists], Favorites, Bin)
-│   └── Bottom Account Footer (.drawer-footer-group -> Account pill [Email, Sign out])
+│   └── Bottom Account Footer (.drawer-footer-group -> Download Android APK link + Account pill [Email, Sign out])
 └── Right Workspace Column (.workspace-main)
-    ├── TopHeader (Workspace view/filter title, Live sync badge, Expand Editor button left of Search, Selection controls)
+    ├── TopHeader (Stacked workspace title & clickable Live/Syncing pill, Expand Editor left of Search, Icon-based Selection controls)
     ├── Scrollable Feed Stage (.feed-stage -> .feed-scroll -> centered max-width 820px feed-list)
+    │   └── NoteBubble (Image strip + DocumentCard list)
     ├── Photo Lightbox (.photo-viewer-backdrop -> top-right .photo-viewer-download-btn for instant image download)
     └── Floating Composer Dock (.composer-dock-floating -> .composer-floating-wrap)
         ├── Dimmed Outside Scrim (.plus-menu-scrim when '+' menu is open)
-        ├── Floating Quick Action (Single '+' FAB opening strictly Field-Value and List pills)
-        └── BottomComposer (.composer-pill: "Write a note...", Clip, Send; focusing textarea closes + menu)
+        ├── Floating Quick Action (Single '+' FAB aligned above Send, opening Field-Value and List pills)
+        └── BottomComposer (.composer-pill: "Start a Note...", Clip accepting WEB_ATTACHMENT_ACCEPT, Send)
 ```
 
-### 4.1 Desktop Layout Rules & Responsive Behavior
-- **Persistent Left Sidebar (`>= 769px`):** Always anchored on the left side (`280px` width) displaying navigation views (`All Notes`, `Favorites`, `Bin`) and a bottom **Account Pill** grouping the signed-in email ID and a `Sign out` pill button. The four category filter pills (**All**, **Notes**, **Fields-Values**, **Lists**) remain permanently expanded and indented directly beneath **All Notes** (`.drawer-nested-filters`); when **Favorites** or **Bin** is active, no sub-filter chip shows an active highlight, feed queries (`getDisplayedFavorites`, `getDisplayedBinNotes`) ignore `filterType`, and clicking any sub-filter chip navigates back to `home` with that filter active.
-- **Header Maximize Control (`Expand editor`):** Relocated from the floating bottom-right stack into the top header directly to the left of the search icon across both mobile and web Home views, opening the plain-text expanded editor (`MobileRegularEditorModal` / `ExpandedRegularDialog`) with `"Write a note..."` placeholder and the explicit `Mono` toggle button.
-- **Plain-Text Note Rendering (No Markdown):** Regular notes across `PlainTextView` (web) and `MobilePlainTextView` (mobile) use `buildStyledSegments` to render literal plain text with no Markdown parsing (headings, bold, italic, strikethrough, blockquotes, tables, or Markdown syntax helpers removed), preserving only explicit monospace tap-to-copy spans and auto-detected clickable URLs.
-- **Responsive Narrow Viewport (`<= 768px`):** Automatically collapses the persistent sidebar behind the top-left menu button drawer overlay (`drawerOpen`) while retaining the nested filters and account pill inside the slide-out drawer.
-- **Floating Bottom Composer & `+` Menu Coordination:** The bottom-right `+` button strictly expands **Field-Value** and **List** creation options above the elevated floating composer (`Ctrl+Enter` / `Cmd+Enter` quick-send on Windows). Tapping anywhere outside the open menu (the dimmed `.plus-menu-scrim` / `plusMenuScrim`) dismisses it; focusing/tapping the bottom text bar auto-collapses the `+` menu; tapping `+` while typing simultaneously dismisses the keyboard/blur (`Keyboard.dismiss()` / `blur()`) and opens the menu.
-- **Photo Lightbox Download:** Full-screen image overlays (`Modal` on Android, `.photo-viewer-backdrop` on Web) include a top-right download button triggering immediate local gallery save (`expo-media-library` + `expo-file-system`) on mobile or direct Blob file download on web.
-- **Note Options Header Pin & Favorite Toggles (`MobileOptionsSheet` / `SingleNoteOptionsModal`):** Across all note types (`regular`, `field`, `list`) in non-bin views, both Pin (`PushPinIcon` / `PushPinOutlinedIcon` on web; `MaterialCommunityIcons` `pin` / `pin-outline` on mobile) and Favorite Star controls reside side-by-side in the top sheet/dialog header row with instant optimistic visual state updates (`solid` accent vs. `outline` muted). No duplicate Pin/Unpin text entry appears in the vertical action list (`Share`, `Copy`, `Copy partially`, `Edit`, `Delete`).
+### 4.1 Layout, Document & Interaction Rules
+- **Persistent Left Sidebar (`>= 769px`):** Displays navigation views (`All Notes`, `Favorites`, `Bin`), permanently indented category sub-filters (`All`, `Notes`, `Fields-Values`, `Lists`), **Download Android APK** link (`https://github.com/VinayD007/messy-notes`), and the bottom **Account Pill**. Collapses behind the header menu button on narrow viewports (`<= 768px`).
+- **Header Controls & Note Cards:** Expand Editor sits left of Search in `TopHeader`; selection mode uses icon buttons while keeping `"N selected"` visible. Feed note cards omit category type pills (`Note`/`Field-value`/`List`) for a clean timeline.
+- **Note Options Header (`MobileOptionsSheet` / `SingleNoteOptionsModal`):** Top header action icons appear in fixed left-to-right order: **View note detail** (`visibility`), **Pin**, and **Favorite Star** with optimistic visual feedback.
+- **Document Attachments (`MobileDocumentCard` / `DocumentCard`):**
+  - Supports images, videos, PDFs, `.xls`, `.xlsx`, `.csv`, `.doc`, `.docx`, `.ppt`, `.pptx`, `.txt`, and `.zip` up to 25 MB (`MAX_ATTACHMENT_SIZE_BYTES`, max 12 attachments/note).
+  - Mobile opens/downloads via `expo-sharing` (or signed URL fallback); Web opens PDFs/text in a new tab or triggers a direct download with the original filename.
+  - Notes with only media/documents and no text disable Copy / Copy Partially and show `"No Text Found"` when tapped.
+- **Video playback:** Web uses browser video controls and Android uses Expo Video. Each app uses its queued local copy when available and a signed URL for synced videos.
+- **Plain-Text Note Rendering (No Markdown):** Regular notes across `PlainTextView` and `MobilePlainTextView` render literal plain text with monospace tap-to-copy spans and auto-detected clickable URLs.
+- **Floating Bottom Composer & `+` Menu:** The `+` FAB opens **Field-Value** and **List** creation pills above the composer (`Ctrl+Enter` / `Cmd+Enter` quick-send on web); focusing the input auto-closes the `+` menu, and outside scrim taps dismiss it.
 
 ---
 
-## 5. Behavioral & Sync Integrity Boundaries
+## 5. Behavioral, Network & Sync Integrity
 
-All visual updates across `packages/shared/src/theme/tokens.ts`, `apps/mobile/src/**`, and `apps/web/src/**` strictly preserve existing business logic without functional regression:
-- **Local Persistence & Outbox (`mmkvStorage.ts`, `localDb.ts`, `notesStore.ts`):** Encrypted MMKV (mobile) and IndexedDB/Dexie (web) note caches and mutation outboxes remain untouched.
-- **Sync Engine (`syncEngine.ts`, `webSyncEngine.ts`, `supabaseRemote.ts`):** Realtime subscriptions, last-write-wins timestamp resolution, unchanged-edit suppression (`hasNotePatchChanges`), `"Bucket not found"` storage recovery, and photo attachment syncing remain unchanged.
-- **Navigation & Gestures:** Android hardware back priority order, left-to-right filter/drawer swipe, and capture-phase right-to-left drawer swipe-to-close remain intact.
+- **Local Persistence & Outbox (`mmkvStorage.ts`, `localDb.ts`, `notesStore.ts`):**
+  - Mobile uses unencrypted `messynotes-prefs` (theme + cached user profile) + AES-encrypted `messynotes-data-v1` (notes, `outbox`, `photo_outbox`) alongside local cached files in `note_photos/`.
+  - Web uses Dexie IndexedDB (`messynotes_web_db`: `notes`, `outbox`, `photoOutbox` storing `Blob`s, `meta`).
+- **Sync Engine (`syncEngine.ts`, `webSyncEngine.ts`, `supabaseRemote.ts`):**
+  - Bi-directional Realtime `postgres_changes` channel (`notes:user:${userId}`) authenticated via `supabase.realtime.setAuth(...)`, paired with delta pulls, outbox coalescing (`coalesceOutboxMutation`), LWW conflict resolution (`resolveNoteConflict`), unchanged-edit suppression (`hasNotePatchChanges`), and `"Bucket not found"` storage recovery.
+- **Resilient Supabase Client (`supabaseClientHelpers.ts`):**
+  - Sanitizes env vars, supports both `sb_publishable_` and `eyJ...` JWT keys, wraps `fetch` in `createResilientFetch` (15s timeout + exponential retry on safe requests and auth token transport drops), and uses `ChunkedSecureStoreAdapter` on Android.
+- **Gestures & Back Navigation:** Hardware back / `Escape` follows overlay priority order; left-to-right edge swipe steps backward through filter tabs or opens the drawer; capture-phase right-to-left swipe closes the drawer.
 
 ---
 
-## 6. Android Gradle Build & Monorepo Resolution (`apps/mobile/android/`)
+## 6. Android Gradle Build & CI/CD (`apps/mobile/android/` & `.github/workflows/android-build.yml`)
 
-- **Static `settings.gradle` Plugin & Workspace Resolution:** Replaced dynamic `node` CLI lookups inside `pluginManagement`, `reactAndroidLibs`, `autolinking.gradle`, and `includeBuild` in `apps/mobile/android/settings.gradle` with deterministic static filesystem resolution checking `../node_modules/<pkg>` first and falling back to hoisted npm workspace root `../../../node_modules/<pkg>` (resolving `com.facebook.react.settings` directly from `@react-native/gradle-plugin`).
-- **Release JDK & SDK Environment:** Gradle 8.10.2 targets JDK 21 (`C:\Program Files\Java\jdk-21` rather than JDK 25 `25.0.5.0.3`, which triggers an embedded Kotlin `JavaVersion.parse` failure) with Android SDK (`C:\Users\Lenovo\AppData\Local\Android\Sdk`) during `.\gradlew.bat clean assembleRelease --no-daemon`.
+- **Static `settings.gradle` Plugin & Workspace Resolution:** Resolves `com.facebook.react.settings` and autolinked native modules across local `../node_modules` and hoisted workspace `../../../node_modules`.
+- **Universal APK, ProGuard & Network Security:**
+  - `build.gradle` + `gradle.properties` bundle `armeabi-v7a` and `arm64-v8a` into a universal `MessyNotes.apk` (`withMessyNotesApkName.js`, `splits.abi.enable false`, Hermes enabled).
+  - `AndroidManifest.xml` + `res/xml/network_security_config.xml` enforce HTTPS (`usesCleartextTraffic="false"`) and trust system certificates for `supabase.co` / `supabase.in`.
+  - `proguard-rules.pro` protects `com.oneline.notes.**`, RN/Hermes/TurboModules, Expo modules, MMKV, NetInfo, and SafeAreaContext.
+- **Local Release JDK & SDK Environment:** Gradle 8.10.2 targets JDK 21 (`C:\Program Files\Java\jdk-21`) with Android SDK (`C:\Users\Lenovo\AppData\Local\Android\Sdk`) during `.\gradlew.bat assembleRelease --no-daemon`.
+- **GitHub Actions Workflow (`.github/workflows/android-build.yml`):** Runs on pushes to `main` (JDK 21 + Android SDK 35), sanitizes `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY`, runs DNS + `/auth/v1/health` preflight checks, writes `apps/mobile/.env` for Gradle (removed `if: always()` afterwards), and uploads `MessyNotes.apk`.
