@@ -13,10 +13,11 @@ import {
 import { DarkMessNoteColors, MessNoteMetrics, MessNoteTypography } from '@messy-notes/shared';
 import { useAuthStore } from '../store/authStore';
 
-export function AuthScreen() {
+export function AuthScreen({ onBackToNotes }: { onBackToNotes?: () => void } = {}) {
   const { signIn, signUp, loading, error, clearError, continueOffline } = useAuthStore();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
+  const cachedEmail = useAuthStore((state) => state.user?.email);
+  const [email, setEmail] = useState(onBackToNotes ? cachedEmail ?? '' : '');
   const [password, setPassword] = useState('');
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
@@ -58,6 +59,7 @@ export function AuthScreen() {
             placeholderTextColor={DarkMessNoteColors.textMuted}
             autoCapitalize="none"
             keyboardType="email-address"
+            editable={!onBackToNotes || !cachedEmail}
             value={email}
             onChangeText={setEmail}
           />
@@ -100,20 +102,22 @@ export function AuthScreen() {
             )}
           </Pressable>
 
-          <Pressable
-            style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.72 }]}
-            onPress={() => {
-              clearError();
-              setInfoMessage(null);
-              setMode((prev) => (prev === 'signin' ? 'signup' : 'signin'));
-            }}
-          >
-            <Text style={styles.linkText}>
-              {mode === 'signin'
-                ? "Don't have an account? Sign up"
-                : 'Already have an account? Sign in'}
-            </Text>
-          </Pressable>
+          {!onBackToNotes ? (
+            <Pressable
+              style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.72 }]}
+              onPress={() => {
+                clearError();
+                setInfoMessage(null);
+                setMode((prev) => (prev === 'signin' ? 'signup' : 'signin'));
+              }}
+            >
+              <Text style={styles.linkText}>
+                {mode === 'signin'
+                  ? "Don't have an account? Sign up"
+                  : 'Already have an account? Sign in'}
+              </Text>
+            </Pressable>
+          ) : null}
 
           <View style={styles.dividerRow}>
             <View style={styles.dividerLine} />
@@ -123,9 +127,9 @@ export function AuthScreen() {
 
           <Pressable
             style={({ pressed }) => [styles.offlineBtn, pressed && { opacity: 0.72 }]}
-            onPress={() => continueOffline()}
+            onPress={onBackToNotes ?? continueOffline}
           >
-            <Text style={styles.offlineBtnText}>Continue Offline</Text>
+            <Text style={styles.offlineBtnText}>{onBackToNotes ? 'Back to notes' : 'Continue Offline'}</Text>
           </Pressable>
         </View>
       </ScrollView>

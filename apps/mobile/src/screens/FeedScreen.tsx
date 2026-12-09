@@ -82,7 +82,7 @@ const FILTER_LABELS: Record<NoteFilter, string> = {
   list: 'Lists',
 };
 
-export function FeedScreen() {
+export function FeedScreen({ onSignInAgain }: { onSignInAgain: () => void }) {
   const { user, signOut } = useAuthStore();
   const {
     notes,
@@ -503,13 +503,17 @@ export function FeedScreen() {
   const selectedNotes = notes.filter((n) => selectedNoteIds.has(n.id));
   const binCount = notes.filter((n) => n.deleted_at !== null).length;
 
-  const statusLabel = !isOnline
+  const statusLabel = !isOnline || syncState === 'offline'
     ? pendingCount > 0
       ? `Offline (${pendingCount})`
       : 'Offline'
     : syncState === 'syncing'
       ? 'Syncing'
-      : 'Live';
+      : syncState === 'auth_required'
+        ? 'Sign in to sync'
+        : syncState === 'error'
+          ? 'Sync error'
+          : 'Live';
 
   const confirmSoftDelete = (ids: string[]) => {
     setConfirmDialog({
@@ -1160,6 +1164,14 @@ export function FeedScreen() {
             })}
           </ScrollView>
         </Animated.View>
+      ) : null}
+
+      {syncState === 'auth_required' ? (
+        <Pressable accessibilityRole="button" onPress={onSignInAgain}>
+          <Text style={[styles.errorBanner, { color: palette.destructiveAction }]}>
+            Sign in again to sync. Local changes stay queued.
+          </Text>
+        </Pressable>
       ) : null}
 
       {error ? (

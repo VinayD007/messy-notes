@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, StatusBar as RnStatusBar, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -9,8 +9,10 @@ import { useNotesStore } from './store/notesStore';
 import { useThemeStore } from './store/themeStore';
 
 export function App() {
-  const { user, initialized, initialize } = useAuthStore();
+  const { user, session, initialized, initialize } = useAuthStore();
   const { startSync, stopSync } = useNotesStore();
+  const [reauthenticating, setReauthenticating] = useState(false);
+  const sessionUserId = session?.user.id;
   const { isDark, palette } = useThemeStore();
 
   useEffect(() => {
@@ -35,7 +37,11 @@ export function App() {
     return () => {
       stopSync();
     };
-  }, [user?.id, startSync, stopSync]);
+  }, [user?.id, sessionUserId, startSync, stopSync]);
+
+  useEffect(() => {
+    if (sessionUserId) setReauthenticating(false);
+  }, [sessionUserId]);
 
   return (
     <SafeAreaProvider>
@@ -51,8 +57,10 @@ export function App() {
           </View>
         ) : !user ? (
           <AuthScreen />
+        ) : reauthenticating && !sessionUserId ? (
+          <AuthScreen onBackToNotes={() => setReauthenticating(false)} />
         ) : (
-          <FeedScreen />
+          <FeedScreen onSignInAgain={() => setReauthenticating(true)} />
         )}
       </SafeAreaView>
     </SafeAreaProvider>

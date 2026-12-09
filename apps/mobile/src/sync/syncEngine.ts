@@ -33,7 +33,7 @@ import {
 } from '../lib/mmkvStorage';
 import { supabase } from '../lib/supabase';
 
-export type EngineSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+export type EngineSyncState = 'idle' | 'syncing' | 'synced' | 'offline' | 'auth_required' | 'error';
 
 export interface SyncCallbacks {
   onNotesUpdated: (payload: {
@@ -95,15 +95,12 @@ class OfflineSyncEngine {
 
   private readonly remote = createSupabaseNotesRemote(supabase);
 
-  private async authenticateRealtime(): Promise<void> {
-    try {
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.access_token) {
-        await supabase.realtime.setAuth(data.session.access_token);
-      }
-    } catch {
-      // Realtime auth falls back to current client session when refreshed.
-    }
+  private async getSessionForUser(userId: string) {
+    const { data, error } = await supabase.auth.getSession();
+    if (error?.status === 400 || error?.status === 401) return null;
+    if (error) throw error;
+    const session = data.session;
+    return session?.access_token && session.user.id === userId ? session : null;
   }
 
   async start(userId: string, callbacks: SyncCallbacks): Promise<void> {
@@ -156,10 +153,7 @@ class OfflineSyncEngine {
     );
 
     if (this.isOnline) {
-      await this.authenticateRealtime();
-      if (this.userId !== userId || startGen !== this.channelGeneration) return;
-      this.subscribeRealtime(userId);
-      this.ensureFallbackPoll();
+      void this.ensureRealtimeSubscribed();
       void this.syncNow();
     }
   }
@@ -217,6 +211,13 @@ class OfflineSyncEngine {
 
     try {
       const activeUserId = this.userId;
+      const session = await this.getSessionForUser(activeUserId);
+      if (this.userId !== activeUserId || !this.isOnline) return;
+      if (!session) {
+        this.emitStatus('auth_required', null);
+        return;
+      }
+
       const mutations = await getOutboxMutations();
       const { failedPaths, error: photoError } = await this.flushPhotoOutbox(activeUserId);
       const readyMutations = getReadyOutboxMutations(mutations, failedPaths);
@@ -281,10 +282,19 @@ class OfflineSyncEngine {
   }
 
   private async ensureRealtimeSubscribed(): Promise<void> {
-    if (!this.userId || !this.isOnline || this.userId === 'offline-local-user') return;
-    await this.authenticateRealtime();
-    if (!this.userId || !this.isOnline) return;
-    this.subscribeRealtime(this.userId);
+    const userId = this.userId;
+    const generation = this.channelGeneration;
+    if (!userId || !this.isOnline || userId === 'offline-local-user') return;
+    try {
+      const session = await this.getSessionForUser(userId);
+      if (!session) return;
+      await supabase.realtime.setAuth(session.access_token);
+      if (this.userId !== userId || !this.isOnline || generation !== this.channelGeneration) return;
+      this.subscribeRealtime(userId);
+      this.ensureFallbackPoll();
+    } catch {
+      // The next foreground, sync, or network event can retry the subscription.
+    }
   }
 
   private subscribeRealtime(userId: string): void {
