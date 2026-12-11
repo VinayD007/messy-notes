@@ -1,5 +1,6 @@
 package com.oneline.notes
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 
@@ -21,6 +22,12 @@ class MainActivity : ReactActivity() {
       ReactFontManager.getInstance().addCustomFont(this, "Google Sans", R.font.google_sans)
     }
     super.onCreate(null)
+    if (savedInstanceState == null) IncomingShareModule.receive(applicationContext, intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    IncomingShareModule.receive(applicationContext, intent)
   }
 
   /**

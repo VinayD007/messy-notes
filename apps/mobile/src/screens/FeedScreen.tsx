@@ -65,6 +65,12 @@ import {
   type MobileConfirmConfig,
 } from '../components/MobileDialogs';
 import { MobileNoteBubble } from '../components/MobileNoteBubble';
+import {
+  listenForIncomingShares,
+  removeSharedDraftFile,
+  type DraftAttachment,
+  type IncomingShare,
+} from '../lib/incomingShares';
 import { getPreference, setPreference } from '../lib/mmkvStorage';
 import { useAuthStore } from '../store/authStore';
 import { useNotesStore } from '../store/notesStore';
@@ -124,9 +130,9 @@ export function FeedScreen({ onSignInAgain }: { onSignInAgain: () => void }) {
 
   const [draftText, setDraftText] = useState('');
   const [draftSpans, setDraftSpans] = useState<TextSpan[]>([]);
-  const [draftPhotos, setDraftPhotos] = useState<
-    Array<{ uri: string; mimeType?: string; name?: string; size?: number }>
-  >([]);
+  const [draftPhotos, setDraftPhotos] = useState<DraftAttachment[]>([]);
+  const [incomingShares, setIncomingShares] = useState<IncomingShare[]>([]);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [attachmentSheetOpen, setAttachmentSheetOpen] = useState(false);
 
   const [optionsNote, setOptionsNote] = useState<Note | null>(null);
@@ -180,6 +186,40 @@ export function FeedScreen({ onSignInAgain }: { onSignInAgain: () => void }) {
     partialCopyNote !== null ||
     previewPhotoUri !== null ||
     confirmDialog !== null;
+
+  useEffect(() => listenForIncomingShares((shares) => {
+    setIncomingShares((current) => [...current, ...shares]);
+  }), []);
+
+  useEffect(() => {
+    if (!incomingShares.length || savingDraft || hasModalOverlayOpen || drawerOpen || attachmentSheetOpen) {
+      return;
+    }
+
+    const text = incomingShares.map((share) => share.text).filter(Boolean).join('\n');
+    const photos = incomingShares.flatMap((share) => share.images);
+    const available = Math.max(0, MAX_ATTACHMENTS_PER_NOTE - draftPhotos.length);
+    const accepted = photos.slice(0, available);
+    setIncomingShares([]);
+
+    if (text || accepted.length) {
+      setActiveView('home');
+      setFilterType('all');
+      setPlusMenuOpen(false);
+      if (text) setDraftText((current) => current.trim() ? `${current}\n\n${text}` : text);
+      if (accepted.length) setDraftPhotos((current) => [...current, ...accepted]);
+    }
+
+    photos.slice(available).forEach(removeSharedDraftFile);
+    if (photos.length > available || incomingShares.some((share) => share.skippedImages)) {
+      showSnackbar({
+        message: `Some shared photos could not be added. Limit: ${MAX_ATTACHMENTS_PER_NOTE} photos, ${MAX_ATTACHMENT_SIZE_LABEL} each.`,
+      });
+    }
+  }, [
+    incomingShares, savingDraft, hasModalOverlayOpen, drawerOpen, attachmentSheetOpen,
+    draftPhotos.length, setActiveView, setFilterType, showSnackbar,
+  ]);
 
   // Unified gesture state mirroring ModalNavigationDrawer gesturesEnabled & list swipe flag.
   const drawerGesturesEnabled =
@@ -702,17 +742,28 @@ export function FeedScreen({ onSignInAgain }: { onSignInAgain: () => void }) {
     [downloadingPhoto, showSnackbar]
   );
 
-  const handleSendRegular = async () => {
-    await createRegularNote({
-      userId: user.id,
-      rawBody: draftText,
-      explicitSpans: draftSpans.length > 0 ? draftSpans : undefined,
-      pickedPhotoUris: draftPhotos,
-    });
-    setDraftText('');
-    setDraftSpans([]);
-    setDraftPhotos([]);
-    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  const saveRegularDraft = async (rawBody: string, explicitSpans?: TextSpan[]) => {
+    if (savingDraft) return;
+    setSavingDraft(true);
+    try {
+      const note = await createRegularNote({
+        userId: user.id,
+        rawBody,
+        explicitSpans,
+        pickedPhotoUris: draftPhotos,
+      });
+      if (!note) return;
+      draftPhotos.forEach(removeSharedDraftFile);
+      setDraftText('');
+      setDraftSpans([]);
+      setDraftPhotos([]);
+      setComposerExpanded(false);
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    } catch {
+      showSnackbar({ message: 'Could not save note. Your draft is still here.' });
+    } finally {
+      setSavingDraft(false);
+    }
   };
 
   const showComposer =
@@ -1486,9 +1537,11 @@ export function FeedScreen({ onSignInAgain }: { onSignInAgain: () => void }) {
                       <Pressable
                         key={`${p.uri}-${idx}`}
                         style={styles.draftThumbWrap}
-                        onPress={() =>
-                          setDraftPhotos((prev) => prev.filter((_, i) => i !== idx))
-                        }
+                        disabled={savingDraft}
+                        onPress={() => {
+                          removeSharedDraftFile(p);
+                          setDraftPhotos((prev) => prev.filter((_, i) => i !== idx));
+                        }}
                         accessibilityLabel={`Remove attachment ${p.name || ''}`}
                       >
                         {isDoc ? (
@@ -1628,7 +1681,7 @@ export function FeedScreen({ onSignInAgain }: { onSignInAgain: () => void }) {
             </Pressable>
 
             <Pressable
-              disabled={!draftText.trim() && draftPhotos.length === 0}
+              disabled={savingDraft || (!draftText.trim() && draftPhotos.length === 0)}
               accessibilityLabel="Send note"
               style={[
                 styles.bottomActionBtn,
@@ -1639,7 +1692,7 @@ export function FeedScreen({ onSignInAgain }: { onSignInAgain: () => void }) {
               ]}
               onPress={() => {
                 setPlusMenuOpen(false);
-                void handleSendRegular();
+                void saveRegularDraft(draftText, draftSpans.length > 0 ? draftSpans : undefined);
               }}
             >
               <MaterialIcons
@@ -2019,18 +2072,7 @@ export function FeedScreen({ onSignInAgain }: { onSignInAgain: () => void }) {
             setDraftSpans(spans);
             setComposerExpanded(false);
           }}
-          onSave={async (trimmedBody, trimmedSpans) => {
-            await createRegularNote({
-              userId: user.id,
-              rawBody: trimmedBody,
-              explicitSpans: trimmedSpans,
-              pickedPhotoUris: draftPhotos,
-            });
-            setDraftText('');
-            setDraftSpans([]);
-            setDraftPhotos([]);
-            setComposerExpanded(false);
-          }}
+          onSave={saveRegularDraft}
         />
       ) : null}
 
